@@ -102,3 +102,7 @@ docs/         search design and training notes
 results/      match games (PGN, JSONL)
 third_party/  chess.hpp, the Disservin chess-library (MIT)
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE). `third_party/chess.hpp` keeps its own MIT license. The network was trained on [chess-av-mates](https://huggingface.co/datasets/Ramora0/chess-av-mates) (CC-BY-4.0).

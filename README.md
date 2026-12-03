@@ -8,10 +8,12 @@ tiny-chess is a C++17/CUDA UCI engine. Its network has **1.6M parameters** (6.5 
 
 All ratings are on the Stockfish 14.1 `UCI_Elo` scale. Openings come from 20 common lines, each played with both colours. Games are adjudicated at ±1000 cp over 6 Stockfish moves. The hardware is a GTX 1060 6 GB and 4 CPU threads.
 
-| Setting | Games | Result | Elo (95% range) |
-|---|---|---|---|
-| **1M nodes per move** (about 6 s), Stockfish at 10+0.1 | 20 | 1800: 7/10, 2000: 4/10 | **1938** (1801–2074) |
-| 10+0.1 for both (about 150k nodes per move) | 100 | 1500: 18/20, 1800: 6.5/20, 2100: 1/20, 2400 and 2700: 0/20 | **1715** (1612–1817) |
+| Nodes per move | Time per move | Elo (95% range) | Games | Score vs Stockfish |
+|---|---|---|---|---|
+| **1M** | ~6 s | **1938** (1801–2074) | 20 | 1800: 7/10, 2000: 4/10 |
+| **150k** | ~0.3 s (10+0.1 clock) | **1715** (1612–1817) | 100 | 1500: 18/20, 1800: 6.5/20, 2100: 1/20, 2400: 0/20, 2700: 0/20 |
+
+Stockfish always played at 10+0.1.
 
 The games are in [`results/`](results). Stockfish's `UCI_Elo` is calibrated at 60+0.6, so these blitz numbers are approximate.
 

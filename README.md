@@ -21,19 +21,21 @@ The games are in [`results/`](results). Stockfish's `UCI_Elo` is calibrated at 6
 
 The benchmark is 400 positions from the engine's own games ([`tests/data/positions.jsonl`](tests/data/positions.jsonl)). Every legal move is graded by Stockfish 14.1 at depth 14, as win probability p = sigmoid(0.0024 · cp). **Loss** is the win probability a move gives up compared with the best move.
 
-| Player | Mean loss | Best move | Loss > 0.10 | Loss > 0.25 |
-|---|---|---|---|---|
-| Network alone (highest q) | 0.0798 | 29.0% | 24.8% | 9.5% |
-| tiny-chess, 1k nodes | 0.0489 | 29.8% | 15.5% | 2.5% |
-| tiny-chess, 10k nodes | 0.0359 | 34.8% | 9.5% | 1.5% |
-| tiny-chess, 100k nodes | 0.0288 | 40.0% | 6.8% | 1.2% |
-| tiny-chess, 1M nodes | 0.0285 | 36.5% | 6.8% | 0.5% |
-| Full-width minimax, depth 4 | 0.0401 | 33.2% | 11.2% | 2.2% |
-| Full-width minimax, depth 5 (10 s/move) | 0.0380 | 34.5% | 10.2% | 2.2% |
-| Stockfish UCI_Elo 1500 | 0.0487 | 25.6% | 13.2% | 2.9% |
-| Stockfish UCI_Elo 1800 | 0.0351 | 33.9% | 8.4% | 1.9% |
-| Stockfish UCI_Elo 2100 | 0.0188 | 43.0% | 3.1% | 0.2% |
-| Stockfish UCI_Elo 2400 | 0.0093 | 57.1% | 0.6% | 0.0% |
+| Player | Elo | Mean loss | Best move | Loss > 0.10 | Loss > 0.25 |
+|---|---|---|---|---|---|
+| Network alone (highest q) | ≈1050* | 0.0798 | 29.0% | 24.8% | 9.5% |
+| tiny-chess, 1k nodes | ≈1500 | 0.0489 | 29.8% | 15.5% | 2.5% |
+| tiny-chess, 10k nodes | ≈1780 | 0.0359 | 34.8% | 9.5% | 1.5% |
+| tiny-chess, 100k nodes | ≈1895 | 0.0288 | 40.0% | 6.8% | 1.2% |
+| tiny-chess, 1M nodes | ≈1900 (games: **1938**) | 0.0285 | 36.5% | 6.8% | 0.5% |
+| Full-width minimax, depth 4 | ≈1680 | 0.0401 | 33.2% | 11.2% | 2.2% |
+| Full-width minimax, depth 5 (10 s/move) | ≈1730 | 0.0380 | 34.5% | 10.2% | 2.2% |
+| Stockfish UCI_Elo 1500 | 1500 | 0.0487 | 25.6% | 13.2% | 2.9% |
+| Stockfish UCI_Elo 1800 | 1800 | 0.0351 | 33.9% | 8.4% | 1.9% |
+| Stockfish UCI_Elo 2100 | 2100 | 0.0188 | 43.0% | 3.1% | 0.2% |
+| Stockfish UCI_Elo 2400 | 2400 | 0.0093 | 57.1% | 0.6% | 0.0% |
+
+The Stockfish rows are the calibration points; their Elo is the `UCI_Elo` level. The other Elo values are estimates, interpolated from mean loss on a log scale between those points. \*The network-alone value is extrapolated below 1500 and is rough. The games agree at 1M nodes (estimate 1900, games 1938). At blitz they come out lower: about 150k nodes per move measured 1715 in games, against about 1895 estimated for 100k. Treat these estimates as optimistic.
 
 Findings:
 - **The selective search beats brute force.** At 100k nodes (0.6 s) it gives up less than full-width minimax at depth 5, which takes 10 s.

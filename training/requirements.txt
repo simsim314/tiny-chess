@@ -1,0 +1,12 @@
+# Python 3.10+ with an NVIDIA GPU. Install PyTorch for your CUDA version first (https://pytorch.org), then:
+#   pip install -r requirements.txt
+# Versions are the ones the published runs (v1, m2) used; nearby versions should work.
+torch==2.8.0            # CUDA build (cu126 was used)
+numpy==2.2.6
+cupy-cuda12x==14.2.0    # nnue-pytorch's fused feature-transformer CUDA kernels (match your CUDA major version)
+chess==1.11.2           # python-chess: ChessBench move records, child positions for the baseline
+pyarrow==20.0.0         # ChessBench parquet shards
+tyro==1.0.17            # nnue-pytorch's config dataclasses
+torchmetrics==1.9.0     # imported by nnue-pytorch's model module
+typing_extensions>=4.12
+# optional: numba (faster LEB128 decode in model/utils/serialize.py; a NumPy fallback is used without it)

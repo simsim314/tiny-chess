@@ -1,0 +1,114 @@
+{
+ "net": "/mnt/verb/chess-tiny/sfnet/nn-1a298aa575a0.nnue",
+ "stacks": "/mnt/verb/chess-tiny/sfvio/runs/v1/last.pt",
+ "head": "/mnt/verb/chess-tiny/sfvio/runs-move/m2/last.pt",
+ "cb_scale": 500.0,
+ "rows": {
+  "threats": 59808,
+  "pawn_pairs": 4560,
+  "halfka": 22528
+ },
+ "loader_index": "threats [0, 59808), pawn pairs [59808, 64368), HalfKAv2_hm [64368, 88944) with 768 planes per bucket; export row = b*704 + min(plane // 64, 10)*64 + sq",
+ "move_head": [
+  {
+   "name": "wa",
+   "shape": [
+    1024,
+    64
+   ],
+   "dtype": "int8",
+   "offset": 0
+  },
+  {
+   "name": "ba",
+   "shape": [
+    64
+   ],
+   "dtype": "float32",
+   "offset": 65536
+  },
+  {
+   "name": "e_from",
+   "shape": [
+    384,
+    192
+   ],
+   "dtype": "float32",
+   "offset": 65792
+  },
+  {
+   "name": "e_to",
+   "shape": [
+    384,
+    192
+   ],
+   "dtype": "float32",
+   "offset": 360704
+  },
+  {
+   "name": "e_cap",
+   "shape": [
+    384,
+    192
+   ],
+   "dtype": "float32",
+   "offset": 655616
+  },
+  {
+   "name": "e_promo",
+   "shape": [
+    5,
+    192
+   ],
+   "dtype": "float32",
+   "offset": 950528
+  },
+  {
+   "name": "e_cvio",
+   "shape": [
+    2,
+    192
+   ],
+   "dtype": "float32",
+   "offset": 954368
+  },
+  {
+   "name": "w1",
+   "shape": [
+    16,
+    192,
+    6
+   ],
+   "dtype": "int8",
+   "offset": 955904
+  },
+  {
+   "name": "b1",
+   "shape": [
+    16,
+    6
+   ],
+   "dtype": "float32",
+   "offset": 974336
+  },
+  {
+   "name": "w2",
+   "shape": [
+    16,
+    6
+   ],
+   "dtype": "float32",
+   "offset": 974720
+  },
+  {
+   "name": "b2",
+   "shape": [
+    16
+   ],
+   "dtype": "float32",
+   "offset": 975104
+  }
+ ],
+ "in_offset": 285.2706341467852,
+ "in_scaling": 295.6539508488627
+}

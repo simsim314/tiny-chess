@@ -1,0 +1,6 @@
+__pycache__/
+# local build of the C++ binpack loader
+nnue/data_loader/cpp/build/
+# training data and run outputs (large; see README.md)
+data/
+runs/

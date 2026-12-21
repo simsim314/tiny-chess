@@ -1,4 +1,4 @@
-"""Matches between the engine under test (--hybrid, default build/plenty-gpu) and an opponent (--stockfish: any UCI
+"""Matches between the engine under test (--hybrid, default build/sfgpu) and an opponent (--stockfish: any UCI
 engine, full strength or at a UCI_Elo level). Every opening is played twice, once with each colour.
 
 Time: --hybrid-movetime / --sf-movetime seconds per move, or a clock --tc seconds+increment kept by the runner.
@@ -7,9 +7,9 @@ on the opponent's search score: a win once it has been at least --adjudicate cp 
 opponent moves; a draw once it has been exactly 0.00 on --draw-moves consecutive moves after move --draw-after; a
 draw after move 300. Writes games.pgn and games.jsonl to --output and prints the score and performance.
 
-  python3 tools/match.py --hybrid build/plenty-gpu --name plenty --hybrid-movetime 0.8 \
+  python3 tools/match.py --hybrid build/sfgpu --name sfgpu --hybrid-movetime 0.8 --engine-option GpuMB=3000 \
       --stockfish /path/to/opponent --sf-name opponent --sf-movetime 0.2 --sf-threads 6 --levels full \
-      --games 40 --concurrency 1 --output matches/plenty-vs-opponent
+      --games 40 --concurrency 1 --output matches/sfgpu-vs-opponent
 """
 
 import argparse
@@ -27,7 +27,7 @@ import chess.engine
 import chess.pgn
 
 ROOT = Path(__file__).resolve().parents[1]
-HYBRID = ROOT / "build/plenty-gpu"
+HYBRID = ROOT / "build/sfgpu"
 STOCKFISH = Path("stockfish")
 
 # Common, roughly balanced openings (UCI moves), each played with both colours.

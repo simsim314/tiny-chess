@@ -1,21 +1,18 @@
-"""Matches between a UCI engine (default: tools/tiny-chess) and Stockfish 14.1 at its calibrated strength levels.
+"""Matches between the engine under test (--hybrid, default build/plenty-gpu) and an opponent (--stockfish: any UCI
+engine, full strength or at a UCI_Elo level). Every opening is played twice, once with each colour.
 
-Stockfish plays with UCI_LimitStrength and UCI_Elo (1350-2850, calibrated by the Stockfish team against CCRL 40/4
-at 60s+0.6s). Every opening is played twice, once with each colour. The runner keeps the clocks itself: a side
-whose clock runs out loses. Games end by the rules (mate, stalemate, threefold repetition, 50 moves, insufficient
-material) or by adjudication: a win once Stockfish's full-strength search score (it searches at full strength and
-weakens only its move choice) has been at least --adjudicate cp for one side on 6 consecutive Stockfish moves; a
-draw once that score has been exactly 0.00 on --draw-moves consecutive Stockfish moves (20) after move
---draw-after (40); a draw after move 300.
+Time: --hybrid-movetime / --sf-movetime seconds per move, or a clock --tc seconds+increment kept by the runner.
+Games end by the rules (mate, stalemate, threefold repetition, 50 moves, insufficient material) or by adjudication
+on the opponent's search score: a win once it has been at least --adjudicate cp for one side on 6 consecutive
+opponent moves; a draw once it has been exactly 0.00 on --draw-moves consecutive moves after move --draw-after; a
+draw after move 300. Writes games.pgn and games.jsonl to --output and prints the score and performance.
 
-Writes games.pgn and games.jsonl to --output and prints, per level, the score and the performance rating, then
-the engine's maximum-likelihood Elo over all games with a 95% range.
-
-  python3 tools/match.py --levels 1350,1700,2000,2300 --games 20 --tc 10+0.1 --output /mnt/.../match
+  python3 tools/match.py --hybrid build/plenty-gpu --name plenty --hybrid-movetime 0.8 \
+      --stockfish /path/to/opponent --sf-name opponent --sf-movetime 0.2 --sf-threads 6 --levels full \
+      --games 40 --concurrency 1 --output matches/plenty-vs-opponent
 """
 
 import argparse
-import os
 import concurrent.futures
 import datetime
 import json
@@ -30,8 +27,8 @@ import chess.engine
 import chess.pgn
 
 ROOT = Path(__file__).resolve().parents[1]
-HYBRID = ROOT / "tools/tiny-chess"
-STOCKFISH = Path(os.environ.get("STOCKFISH", "stockfish"))  # any Stockfish binary; set STOCKFISH=/path
+HYBRID = ROOT / "build/plenty-gpu"
+STOCKFISH = Path("stockfish")
 
 # Common, roughly balanced openings (UCI moves), each played with both colours.
 OPENINGS = [
@@ -110,11 +107,14 @@ def open_hybrid(args):
 
 def open_stockfish(args, elo):
     engine = chess.engine.SimpleEngine.popen_uci(str(args.stockfish))
-    if elo == "full":  # full strength, no UCI_Elo limit; only the options this engine has (any UCI engine)
-        engine.configure({k: v for k, v in {"Threads": args.sf_threads, "Hash": args.sf_hash}.items()
-                          if k in engine.options})
-    else:
-        engine.configure({"Threads": args.sf_threads, "Hash": args.sf_hash, "UCI_LimitStrength": True, "UCI_Elo": elo})
+    # only the options this engine has (any UCI engine); a level adds the UCI_Elo limit
+    options = {k: v for k, v in {"Threads": args.sf_threads, "Hash": args.sf_hash}.items() if k in engine.options}
+    if elo != "full":
+        options.update({"UCI_LimitStrength": True, "UCI_Elo": elo})
+    for item in args.sf_option:  # e.g. SyzygyPath=/path for the opponent
+        name, _, value = item.partition("=")
+        options[name] = value
+    engine.configure(options)
     return engine
 
 
@@ -139,9 +139,10 @@ def write_live(args):
 def play_game(args, index, opening, hybrid_white, elo):
     """One game; returns (record, pgn game)."""
     base, inc = parse_tc(args.tc)
-    board = chess.Board()
+    # an opening is either UCI moves from the start position or a FEN (--openings-file)
+    board = chess.Board(opening) if "/" in opening else chess.Board()
     moves = []
-    for uci in opening.split():
+    for uci in ([] if "/" in opening else opening.split()):
         move = chess.Move.from_uci(uci)
         moves.append({"uci": uci, "san": board.san(move), "by": "book"})
         board.push(move)
@@ -267,6 +268,7 @@ def main():
                         help="Stockfish searches this many nodes per move instead of using its clock")
     parser.add_argument("--sf-threads", type=int, default=1)
     parser.add_argument("--sf-hash", type=int, default=64, help="Stockfish's hash, MB")
+    parser.add_argument("--sf-option", action="append", default=[], help="opponent UCI option NAME=VALUE at full strength (repeatable)")
     parser.add_argument("--live", type=Path, help="write the live game and stats here (JSON) after every move")
     parser.add_argument("--adjudicate", type=int, default=1000, help="cp for win adjudication")
     parser.add_argument("--draw-after", type=int, default=40, help="draw adjudication counts only after this move")
@@ -275,11 +277,19 @@ def main():
     parser.add_argument("--hybrid", type=Path, default=HYBRID, help="the engine under test (any UCI engine)")
     parser.add_argument("--name", default="hybrid", help="the engine's name in the PGN")
     parser.add_argument("--engine-option", action="append", default=[], help="UCI option NAME=VALUE (repeatable)")
+    parser.add_argument("--stop-after", type=int, default=0,
+                        help="early stop: after at least this many games, stop if the score fraction is <= --stop-below")
+    parser.add_argument("--stop-below", type=float, default=0.15)
+    parser.add_argument("--openings-file", type=Path,
+                        help="file with one FEN per line, used instead of the built-in openings (each played with both colours)")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--resume", action="store_true",
                         help="continue a stopped match: keep the games already in --output/games.jsonl, play the rest")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    global OPENINGS
+    if args.openings_file:
+        OPENINGS = [l.strip() for l in args.openings_file.read_text().splitlines() if l.strip() and not l.startswith("#")]
     levels = [x if x == "full" else int(x) for x in args.levels.split(",")]
     jobs = []
     for elo in levels:
@@ -320,6 +330,13 @@ def main():
                       f"{record['result']} ({record['termination']}, {record['plies']} plies, "
                       f"{record['hybrid_nodes_per_move']:.0f} nodes/move); level score "
                       f"{sum(r['score'] for r in done):.1f}/{len(done)}", flush=True)
+                if args.stop_after and len(records) >= args.stop_after \
+                        and sum(r["score"] for r in records) <= args.stop_below * len(records):
+                    print(f"early stop: {sum(r['score'] for r in records):.1f}/{len(records)} "
+                          f"<= {args.stop_below:.0%} after {len(records)} games", flush=True)
+                    for f2 in futures:
+                        f2.cancel()
+                    break
     print("\nlevel  games  score   performance")
     for elo in levels:
         done = [r for r in records if r["elo"] == elo]

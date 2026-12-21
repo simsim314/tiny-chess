@@ -1,6 +1,0 @@
-#!/bin/sh
-# The elo-1305 network in lc0's own classic MCTS (tuned: policy temperature 0.84, CPuct 3.21, FpuValue 0.46,
-# CPuctFactor 5.88). For comparison with lazy PUCT.
-D=$(cd "$(dirname "$0")/.." && pwd)
-exec "$D/engine/build/tiny/lc0" classic --backend=tiny --backend-opts=policy_temp=0.84 --cpuct=3.21 \
-  --fpu-value=0.46 --cpuct-factor=5.88 --weights="$D/weights/elo-1305-games-255456.pt" "$@"

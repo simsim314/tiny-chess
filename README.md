@@ -1,174 +1,133 @@
-# tiny-chess
+# plenty: lazy PUCT on a PlentyChess network
 
-**tiny-chess is lazy PUCT on a tiny network.** A 1.6M-parameter network (about 100× smaller than Leela's
-production networks) plays at about **2850 Elo** with a search built for its cost structure. The search, lazy
-PUCT, runs inside a fork of [Leela Chess Zero](https://github.com/LeelaChessZero/lc0) (lc0), with the network as
-a CUDA backend, so the engine speaks UCI and reuses lc0's game handling, time management and tree code.
-
-The idea: a big network makes hundreds of decisions per second; a tiny one can make millions. What matters then
-is how carefully the search spends them. The same network plays at 1305 on its own and about 2550–2600 in
-lc0's standard MCTS; lazy PUCT takes it to about 2850.
-
-### Lazy PUCT in one paragraph
-
-For this network, evaluating a position (its value, about 56K multiply-adds) is cheap, but expanding it (scoring
-every legal move to get the priors, about 60K + 4.8K per move) costs roughly 4× as much. Lazy PUCT is lc0's PUCT
-with one change: **a node's first visit asks only for its value, and the node is expanded only when the search
-comes back to it** (on its 5th visit). Most nodes are visited once (65% in a 20k-visit tree) and never pay for
-expansion, so the same compute buys about 3× the visits at equal move quality. The cheap per-move scores are used
-only as priors that decide where to search deeper; real values take over as visits accumulate. A multithreaded
-design (one owner thread applies results; five traversal threads descend the tree and run the network) keeps
-the GPU busy at about 1M nodes per second on a GTX 1060. Details below in "Lazy PUCT".
-
-| Setup (GTX 1060 6 GB, i7-8750H) | Opponent | Result | Elo (95% range) |
-|---|---|---|---|
-| lazy PUCT, owner + 5 traversal threads, 3M nodes/move (`tools/tiny-chess`) | Stockfish 19, UCI_Elo 2800, 10+0.1 | 11.5/20 | **2853** (2716–2989) |
-| lazy PUCT, 3 threads, 3 s/move | Stockfish 19, UCI_Elo 2800, 10+0.1 | 9.5/20 | 2783 (2647–2918) |
-| lc0 classic MCTS, tuned (`tools/tiny-chess-classic`), 3 s/move | Stockfish 19 ladder | — | about 2550–2600 |
-| the network alone, no search | Stockfish ladder (depth-limited) | — | 1305 |
-
-Ratings are on Stockfish's UCI_Elo scale (calibrated against CCRL 40/4) and come from small matches, so the
-ranges are wide.
+**The simplest of the three engines in this repository.** A tree search of the AlphaZero / Leela kind (PUCT), made
+*lazy*, running on CPU threads over an NNUE network: PlentyChess 7.0's feature table plus 16 output heads and a small
+per-move "side net" of ours that supplies the policy. One C++ file for the search, one header for the network,
+optionally a small CUDA file that moves the value evaluations to the GPU.
 
 ## The three branches
 
 | Branch | Engine | Strength (rough) | How complex |
 |---|---|---|---|
-| **`initial-tinychess-2900`** (this one) | **tiny-chess**: lazy PUCT inside a fork of lc0, on our own small policy+value net (GPU backend) | ≈2850 (Stockfish `UCI_Elo` scale) | lc0 fork, meson build, Python training |
-| `plenty-chess-3200` | **plenty**: lazy PUCT on CPU threads, PlentyChess net + our heads and per-move side net (optional GPU evals) | ≈3200 CCRL | **simplest**: `make`, ~1.8k lines of engine |
-| `main` | **sfgpu**: the whole lazy PUCT search on the GPU, Stockfish 19 features + our violent layer stacks and move head | ≈3400 CCRL | most complex (CUDA kernels), **strongest**; chapters and training |
+| `initial-tinychess-2900` | **tiny-chess**: lazy PUCT inside a fork of lc0, on our own small policy+value net | ≈2850 (Stockfish `UCI_Elo` scale) | lc0 fork, meson build, Python training |
+| **`plenty-chess-3200`** (this one) | **plenty**: lazy PUCT on CPU threads, PlentyChess net + our heads and side net | ≈3200 CCRL | **simplest**: `make`, ~1.8k lines of engine |
+| `main` | **sfgpu**: the whole lazy PUCT search on the GPU, Stockfish 19 features + our violent layer stacks and move head | ≈3400 CCRL | most complex (CUDA kernels), **strongest**; with chapters and training |
 
-This branch is the first engine: the idea of lazy PUCT, worked out inside lc0. For the simplest code to read, see `plenty-chess-3200`; for the strongest engine, `main`.
-
-## Repository layout
-
-| Folder | What it holds |
-|---|---|
-| `engine/` | lc0 v0.33.0-rc0 with our additions: the `tiny` CUDA backend (`src/neural/backends/tiny/`) and the `lazy` search (`src/search/lazy/lazy.cc`). Build with meson (below). |
-| `weights/` | `elo-1305-games-255456.pt`, the network (PyTorch checkpoint; the engine reads it directly), its SHA-256 and the training run's configuration. |
-| `tools/` | Launch scripts (`tiny-chess`, `tiny-chess-selfapply`, `tiny-chess-classic`), match runner vs Stockfish, move-quality benchmark, PUCT parameter search, graded benchmark positions. |
-| `training/` | The `chess_tiny` Python package that trained the network, its tests and docs. Earlier experiments that the network does not need are in `training/chess_tiny/experiments/`. |
-
-## The network
-
-`TopExpertsWithMoves` (`training/chess_tiny/expert_value.py`), 1,627,073 parameters:
-
-- **Value (V):** the board is embedded (128) and routed to the top 3 of 80 residual experts, each 10 blocks of
-  width 32. Their outputs give the side to move's win probability as a 32-bin distribution. About 56K
-  multiply-adds per position.
-- **Move values (Q):** every legal move is encoded as a sum of rows for the squares it changes (piece leaves,
-  piece arrives, piece captured; castling and en passant follow the same rule). The move code meets each chosen
-  expert's stream after every block through small 64→4 taps, and the 120 taps go to 8 → 1: the mover's win
-  probability after the move. About 4.8K multiply-adds per move, against about 56K for evaluating the child.
-- **Policy:** there is no policy head. The backend turns move values into priors:
-  p = softmax(logit(Q) / policy_temp), with policy_temp 0.84 (tuned).
-
-Training data: the [Ramora0/chess-av-mates](https://huggingface.co/datasets/Ramora0/chess-av-mates) dataset
-(positions with Stockfish win probabilities for every legal move; manifest with checksums in
-`training/datasets/`), then games against Stockfish where every decision is labelled by Stockfish
-(`training/chess_tiny/side_play.py`). Held-out shards 0804–0811. Configuration of the final run:
-`weights/elo-1305-training-config.json`. The checkpoint was chosen by its rating over 500 games against
-depth-limited Stockfish (1305, network alone, no search), after 1.83 billion training positions.
-
-## Lazy PUCT
-
-lc0's PUCT (cpuct with its growth term, relative first-play urgency, value averaging, most-visited root move)
-with one change that matters for this network: **a node's first visit asks only for its value**. Expanding a
-node (all move values and priors) costs about 60K + 4.8K per legal move, roughly 4× a value. So a node is
-expanded only when search comes back to it: on its 5th visit by default. In a 20k-visit tree 65% of nodes are
-visited once and never pay for an expansion. At equal compute this matched always-expanding search's quality
-at about a third of the multiply-adds.
-
-The cheap move values are used only as priors: they decide which children are tried first and how many visits
-each gets before real values take over. Using them directly as values of unvisited children
-(`LazySeedWeight`) or backing up a one-ply mix (`LazyExpandMix`) was tested and is off by default; both made
-results worse.
-
-Main options (UCI names; defaults tuned on 1000 held-out positions at 1G multiply-adds per move):
-
-| Option | Default | Meaning |
-|---|---|---|
-| `LazyExpandVisits` | 4 | expand on the visit after this many (5th visit); 4th–7th is a flat optimum |
-| `LazyCpuct`, `LazyCpuctBase`, `LazyCpuctFactor` | 2.3, 38739, 5.88 | cpuct = 2.3 + 5.88·ln(1 + N/38739) |
-| `LazyFpu` | 0.9 | first-play urgency: parent q − 0.9·√(policy of visited children) |
-| `LazyBatch` | 64 | visits gathered per network batch |
-| `LazyOwner`, `LazyTraversers` | true, 0 | one owner thread applies visits and values; traversal threads descend and run the network (`tools/tiny-chess` uses 5) |
-| `LazyLinks`, `LazyBatchDescent`, `LazyStoredBoards`, `LazyOverlap`, `LazySelfApply` | false | faster threading variants (used by `tools/tiny-chess-selfapply`) |
-| `LazyMacBudget` | 0 | stop after this many million multiply-adds (benchmarks) |
-
-The `tiny` backend takes `--backend-opts=policy_temp=0.84` (and `underpromotion`, `max_batch`, `gpu`, `check`).
-Environment variables: `TINY_WEIGHTS=fp32|int8` (int8 experts are faster but measurably less accurate; fp32 is
-the default), `TINY_KERNELS=wide|fused|separate`, `TINY_STREAMS` (CUDA streams, default 4),
-`TINY_CODES=0` (decode moves on the CPU).
-
-Info lines report `macs`, `values` and `expansions` alongside lc0's usual output.
+Start here to understand lazy PUCT; go to `main` for the strongest engine and the step-by-step GPU chapters.
 
 ## Build
 
-Requirements: Linux, CUDA 12 (tested with 12.9, compute capability 6.1), **g++-13** (gcc 11 crashes on
-`chess.hpp` in C++20), meson ≥ 0.61, ninja, Python 3. The build fetches two meson subprojects (abseil, eigen) on
-first configure unless their archives are in `engine/subprojects/packagecache/`.
+Needs g++ with C++20 and an x86-64 CPU with AVX2. The GPU build also needs an NVIDIA GPU and the CUDA toolkit.
 
 ```bash
-cd engine
-CXX=g++-13 CC=gcc-13 meson setup build/tiny --buildtype=release -Db_lto=true -Dplain_cuda=true -Dcc_cuda=61 \
-  -Dgtest=false -Ddefault_search=lazy -Ddefault_backend=tiny
-ninja -C build/tiny lc0
+make cpu                    # build/plenty         (CPU only, no CUDA needed)
+make ARCH=sm_61             # build/plenty and build/plenty-gpu (sm_75 RTX 20xx, sm_86 RTX 30xx, sm_89 RTX 40xx)
+make test                   # tablebase check + a short search on 8 positions
 ```
 
-Set `-Dcc_cuda` to your GPU's compute capability (61 = Pascal, 75 = Turing, 86 = Ampere, 89 = Ada).
+The network (`net/net-j1.bin`, 42 MB) and the 3–4 piece Syzygy tablebases (`syzygy/3-4`, 4.3 MB) are in the
+repository; the Makefile bakes their absolute paths into the binaries (override with `NET=…` / `SYZYGY=…`, or the
+UCI options `NetFile` / `SyzygyPath`).
 
-## Run
+## Use
+
+`build/plenty` and `build/plenty-gpu` speak UCI: point any chess GUI (Cute Chess, Arena, BanksiaGUI) or match runner
+(fastchess, cutechess-cli) at them.
 
 ```bash
-tools/tiny-chess            # UCI engine: lazy PUCT on weights/elo-1305-games-255456.pt
+./build/plenty-gpu
+uci
+position startpos moves e2e4
+go movetime 1000
 ```
 
-Point any UCI GUI or match runner at `tools/tiny-chess`. A quick check:
+| Option | Default | Meaning |
+|---|---|---|
+| `Threads` | 6 | search threads |
+| `Hash` | 1024 | MB for stored accumulators of expanded nodes |
+| `MoveOverhead` | 30 | ms kept back per move |
+| `ExpandVisits` | 4 | a node is expanded on the visit after this many (lazy PUCT) |
+| `SyzygyPath` | `syzygy/3-4` | tablebases (empty = none) |
+| `NetFile` | `net/net-j1.bin` | network |
+| `Batch`, `GpuHash` | 16, 2048 | GPU build only: positions per GPU call per thread, GPU memory in MB for accumulators |
+| `ChildValues` | false | GPU build: evaluate every child exactly at expansion instead of the side net (slower, not stronger) |
 
-```bash
-printf 'uci\nisready\nposition startpos\ngo nodes 100000\n' | tools/tiny-chess
+Batch mode for experiments: `build/plenty search --nodes N [--threads T] [--movetime MS]` reads positions (`fen` or
+`id<TAB>fen`) on stdin and prints one JSON line per position; `build/plenty eval` prints the network's view of each
+position (value, head, every move's score and prior). `PLENTY_CHECK=1` makes every run compare incremental
+accumulators, move rows, violent flags and heads (and on the GPU build, GPU values) against full recomputation.
+
+`tools/match.py` (needs `pip install chess`) plays matches against any UCI engine, see its `--help`.
+
+## How it works
+
+**The network** ([`engine/net.h`](engine/net.h)):
+* PlentyChess 7.0's feature transformer (12×768 piece-square inputs per king bucket → 1792 int16 accumulators,
+  pairwise product to 896 per side).
+* 16 output heads = 8 piece-count buckets × {quiet, violent}. A position is *violent* when the side to move is in
+  check, can capture without losing material, or can promote; the violent heads were retrained on such positions,
+  where the original net was weakest.
+* A per-move **side net** (712 multiply-adds per move): from the head's hidden activations and the feature rows the
+  move changes, it predicts *d*, how much the move changes the value. The policy is
+  `softmax(logit(E(v + d)) / 0.84)`, so the move ordering comes from the same value scale, no separate policy
+  training target.
+* Integer arithmetic with AVX2 (`maddubs`/`madd`), exactly reproducing the trainer's quantization.
+
+**Lazy PUCT** ([`engine/plenty.cpp`](engine/plenty.cpp)):
+* A node's first visit evaluates only its value (no move generation, no policy). Visits 2–4 back the same value up
+  again for free. The 5th visit expands it: all legal moves, the side net's priors, children created on demand.
+  Two thirds of the nodes in a tree are visited only once, so this saves most of the network work.
+* Selection is PUCT with lc0-style `cpuct` growth, FPU reduction and policy temperature (2.3, 5.88, 0.9, 0.84).
+* Threads descend one shared tree concurrently with virtual loss; edges hold packed visit counts.
+* Accumulators are kept for expanded nodes; a new node builds its accumulator from the nearest stored ancestor by
+  the piece changes in between (incremental NNUE).
+* Tablebases: nodes with ≤4 pieces are exact terminals, and a root with ≤4 pieces plays the DTZ move at once.
+
+**The GPU build** ([`engine/gpu.cu`](engine/gpu.cu)): the CPU threads still run the tree; value evaluations are
+batched and computed on the GPU from accumulators stored on the GPU (`dp4a`), double-buffered with zero-copy
+memory. It is only a little faster (the CPU side is the limit) — the `main` branch shows what happens when the whole
+search moves to the GPU.
+
+## Speed and strength (i7-8750H 6 cores, GTX 1060 6 GB)
+
+| Build | visits/s (1M-node searches) |
+|---|---|
+| `plenty`, 1 thread | ~330k |
+| `plenty`, 6 threads | ~1.3M |
+| `plenty-gpu`, 6 threads | ~1.5M |
+
+Strength, `plenty-gpu` with 3–4 piece tablebases, 6 threads, balanced openings with both colours:
+
+| Opponent (CCRL 40/40 ≈ rating) | Time per move | Score |
+|---|---|---|
+| Xiphos 0.6 (3385), Weiss 2.0 (3380), Laser 1.7 (3337), 6 threads, 3–4 TB | plenty 0.8 s vs 0.2 s | 33/58 (57%) |
+| tiny-chess (`initial-tinychess-2900`) | 0.8 s each | 18/20 |
+| sfgpu (`main`) | 0.8 s each | 10/40 |
+
+The gauntlet looks like ≈3400, but at 4× time odds; the head-to-head against `main` (≈3390 on the same gauntlet)
+puts plenty about 190 Elo lower, hence ≈3200.
+
+## Tests
+
+`make test`: `tbtest` checks the tablebase port (5600 random ≤4-piece positions WDL-consistent under negamax, 420
+won positions converted to mate by DTZ play-outs), then a short search. `PLENTY_CHECK=1` (above) checks the
+incremental machinery.
+
+## Files
+
+```
+engine/plenty.cpp     search, UCI, batch modes
+engine/net.h          the network: loading, AVX2 inference, side net
+engine/gpu.cu/.h      GPU value evaluation (build with -DPLENTY_GPU)
+engine/syzygy.cpp/.h  Syzygy probing (lc0's code, adapted)
+engine/lib/           chess rules (board, move generation) from nnue-pytorch's data loader
+net/net-j1.bin        the network
+syzygy/3-4/           3–4 piece Syzygy tablebases
+tests/                tablebase test, test positions
+tools/match.py        match runner
 ```
 
-## Benchmarks and matches
+## License
 
-The tools need `python-chess` and a Stockfish binary (`STOCKFISH=/path/to/stockfish`).
-
-- `tools/match.py`: games against Stockfish at UCI_Elo levels or full strength, with adjudication and a
-  maximum-likelihood Elo, e.g. `python3 tools/match.py --hybrid tools/tiny-chess --name tiny-chess --levels 2800
-  --games 20 --tc 10+0.1 --hybrid-nodes 3000000 --output matches/run1`.
-- `tools/lazy_bench.py`: mean win probability lost per move on `tools/data/positions-holdout1000.jsonl` (1000
-  positions, every legal move graded by Stockfish), at fixed nodes or multiply-adds.
-- `tools/positions.py`, `tools/move_quality.py`, `tools/blunders.py`: build graded position sets, measure move
-  quality, inspect bad moves. `tools/random_search.py`: the random search used to tune PUCT settings.
-
-Fixed-node matches are the reliable test. The 1000-position benchmark resolves differences of about 0.0005
-and missed effects of multithreading that showed up in games.
-
-## Training
-
-See `training/README.md` and `training/docs/`. The trainers run with system Python 3.10+, PyTorch 2.5+,
-python-chess, numpy and pyarrow:
-
-```bash
-cd training
-PYTHONPATH=. python3 -m chess_tiny --help
-PYTHONPATH=. python3 -m pytest tests --ignore=tests/experiments
-```
-
-`chess_tiny/experiments/` and `tests/experiments/` are earlier experiments (imitation learning, Deep36, beam
-search, king-capture data, legality RL) kept for reference only. They are not maintained, and some of their
-tests no longer pass.
-
-The network was trained in stages: the expert value network on the dataset's position pairs, then the move side
-net (frozen trunk, then jointly), then joint training with games against Stockfish mixed in
-(`train_side_moves.py`, `side_play.py`). The datasets and run folders are not part of this repository.
-
-## Authors and license
-
-tiny-chess is by Michael Simkin, developed with Claude (Anthropic's AI coding agent). The engine is built on
-Lc0 by The LCZero Authors.
-
-GPL-3.0 (see `LICENSE`). The engine is a modified version of lc0, which is GPL-3.0 with an additional
-permission for linking NVIDIA's CUDA libraries (see `engine/README.md`). `engine/src/neural/backends/tiny/chess.hpp`
-is Disservin's chess library (MIT, `LICENSE-chess-library`). What was changed and when: `NOTICE.md`.
+GPL-3.0. The feature table comes from PlentyChess 7.0 (GPL-3.0); `engine/lib/` is from nnue-pytorch's data loader (chess rules by Tomasz Sobczyk, MIT, and code under GPL-3.0);
+`engine/syzygy.cpp` is adapted from Leela Chess Zero (GPL-3.0), which took it from Ronald de Man's tablebase probing code (cfish).

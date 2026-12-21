@@ -1,7 +1,0 @@
-#!/bin/sh
-# tiny-chess: lazy PUCT on the elo-1305 network (the reference setup, 2853 Elo at 3M nodes/move vs Stockfish 19 at
-# UCI_Elo 2800). One owner thread applies visits and values batch by batch; 5 traversal threads descend the tree
-# concurrently and run the network. FP32 weights.
-D=$(cd "$(dirname "$0")/.." && pwd)
-TINY_WEIGHTS=fp32 exec "$D/engine/build/tiny/lc0" lazy --backend=tiny --backend-opts=policy_temp=0.84 \
-  --lazy-owner=true --lazy-traversers=5 --weights="$D/weights/elo-1305-games-255456.pt" "$@"

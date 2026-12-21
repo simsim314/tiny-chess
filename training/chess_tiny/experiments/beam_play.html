@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play the Beam · chess-tiny</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1312;--panel:#151c19;--border:#29352e;--text:#edf4ef;--muted:#9aaa9e;--green:#a4e58b;--red:#f3a192;--amber:#f0c674;
+  --light:#c9d3c2;--dark:#6f8a70;--mark:rgba(240,198,116,.5);--pick:rgba(164,229,139,.6);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:16px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}
+main{max-width:1180px;margin:auto;padding:28px 24px}
+.eyebrow{font-size:.8rem;letter-spacing:.13em;color:var(--muted);font-weight:600;text-transform:uppercase}
+h1{font-size:1.9rem;margin:4px 0 18px;font-weight:620;letter-spacing:-.045em}h2{font-size:1rem;font-weight:550;margin:0 0 12px}
+.layout{display:grid;grid-template-columns:minmax(0,600px) minmax(280px,1fr);gap:22px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:18px;margin-bottom:16px}
+.board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));aspect-ratio:1;border-radius:8px;overflow:hidden;border:1px solid var(--border);container-type:inline-size;width:100%}
+.sq{position:relative;display:grid;place-items:center;min-width:0;min-height:0;overflow:hidden;font-size:10.5cqw;line-height:1;user-select:none;border:0;padding:0;margin:0;cursor:default;font-family:inherit}
+.sq.l{background:var(--light)}.sq.d{background:var(--dark)}
+.sq.last{box-shadow:inset 0 0 0 100px var(--mark)}.sq.sel{box-shadow:inset 0 0 0 100px var(--pick)}
+.sq.check{box-shadow:inset 0 0 18px 6px rgba(243,80,60,.9)}
+.sq.can{cursor:pointer}.sq.target::after{content:'';position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(20,40,20,.45)}
+.sq.target.occ::after{width:88%;height:88%;background:none;border:4px solid rgba(20,40,20,.5)}
+.sq:focus-visible{outline:3px solid var(--amber);outline-offset:-3px}
+.coord{position:absolute;font-size:2.2cqw;font-weight:650;color:rgba(20,30,20,.6)}.coord.r{top:3px;left:4px}.coord.f{bottom:2px;right:4px}
+.pw{color:#fff;text-shadow:0 0 2px #000,0 0 1px #000,0 0 1px #000}.pb{color:#111;text-shadow:0 0 2px rgba(255,255,255,.55)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button.b{background:#1d2721;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 14px;font:inherit;font-size:.9rem;cursor:pointer}
+button.b:hover:not(:disabled){border-color:#4b6150}button.b:disabled{opacity:.45;cursor:default}
+button.b[aria-pressed=true]{background:#2c3f2a;border-color:#6d9a5d}
+select{background:#1d2721;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 10px;font:inherit;font-size:.9rem;width:100%;margin-top:6px}
+label.lab,.label{color:var(--muted);font-size:.85rem;display:block}
+.status{font-size:1.25rem;font-weight:600;margin:0 0 4px}.detail{color:var(--muted);font-size:.88rem;margin:0;line-height:1.5}
+.big{font-size:2rem;font-weight:550;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.evalbar{height:8px;background:#2a372e;border-radius:4px;margin:8px 0 10px;overflow:hidden}.evalbar>i{display:block;height:100%;background:var(--green);transition:width .3s}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.82rem;line-height:1.6;word-break:break-word}
+table{border-collapse:collapse;width:100%;font-size:.86rem}th{font-weight:500;color:var(--muted);text-align:left;padding:6px 8px;font-size:.78rem}
+td{padding:6px 8px;border-top:1px solid var(--border);font-variant-numeric:tabular-nums;white-space:nowrap}tr.chosen td{color:var(--green)}
+.moves{max-height:190px;overflow-y:auto}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.facts div{background:#111813;border-radius:10px;padding:8px}.facts b{display:block;font-weight:550;font-variant-numeric:tabular-nums}
+.promo{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center}.promo[hidden]{display:none}
+.promo div{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;gap:10px}
+.promo button{font-size:2.6rem;width:70px;height:70px;border-radius:10px;border:1px solid var(--border);background:var(--light);cursor:pointer}
+button.b.armed{background:#4a2620;border-color:var(--red);color:#ffd9d2}
+.win{color:var(--green)}.loss{color:var(--red)}.draw{color:var(--amber)}
+@media (max-width:820px){.layout{grid-template-columns:1fr}main{padding:18px 16px}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">chess-tiny · beam engine</div>
+  <h1>Play the beam engine</h1>
+  <div class="layout">
+    <div>
+      <div id="board" class="board" role="grid" aria-label="Chess board"></div>
+      <p class="detail" id="rules" style="margin-top:10px">Standard chess. Click a piece, then a highlighted square.</p>
+    </div>
+    <div>
+      <div class="panel" role="status" aria-live="polite">
+        <p class="status" id="status">Loading…</p>
+        <p class="detail" id="detail"></p>
+      </div>
+      <div class="panel">
+        <div class="row" style="margin-bottom:12px">
+          <button class="b" data-side="white" aria-pressed="true">Play White</button>
+          <button class="b" data-side="black" aria-pressed="false">Play Black</button>
+          <button class="b" id="undo">Take back</button>
+          <button class="b" id="resign">Resign</button>
+          <button class="b" id="restart">New game</button>
+        </div>
+        <label class="lab">Engine setup and its rating (a change applies from the engine's next move)
+          <select id="choice"></select>
+        </label>
+        <label class="lab" style="margin-top:10px">Network (the same setups and ratings; a change applies from the engine's next move)
+          <select id="net"></select>
+        </label>
+      </div>
+      <div class="panel">
+        <h2>Engine setup</h2>
+        <div class="row" style="justify-content:space-between;align-items:flex-end">
+          <div><div class="big" id="lvl">—</div><span class="label" id="lvlSearch"></span></div>
+          <div style="text-align:right"><span class="label">Rated over</span><b id="lvlGames" style="font-variant-numeric:tabular-nums"></b></div>
+        </div>
+        <table style="margin-top:12px"><thead><tr><th>Setup</th><th>Elo (95%)</th><th>Games</th></tr></thead><tbody id="setupRows"></tbody></table>
+        <p class="detail" id="lvlNote" style="margin-top:8px"></p>
+      </div>
+      <div class="panel" id="enginePanel" hidden>
+        <h2>Engine's last search</h2>
+        <span class="label">Engine's win chance after <b id="engMove"></b></span>
+        <div class="big" id="engChance"></div>
+        <div class="evalbar"><i id="engBar"></i></div>
+        <span class="label">Expected line</span>
+        <div class="mono" id="engLine"></div>
+        <span class="label" style="margin-top:8px">Network</span>
+        <div id="engNet"></div>
+        <div class="facts">
+          <div><span class="label">Depth</span><b id="engDepth"></b></div>
+          <div><span class="label">Iterations</span><b id="engIter"></b></div>
+          <div><span class="label">Positions</span><b id="engNodes"></b></div>
+          <div><span class="label">Time</span><b id="engTime"></b></div>
+        </div>
+        <details style="margin-top:12px" open>
+          <summary class="label" style="cursor:pointer">Root moves</summary>
+          <table><thead><tr><th>Move</th><th>Engine win chance</th></tr></thead><tbody id="engTop"></tbody></table>
+        </details>
+      </div>
+      <div class="panel">
+        <h2>Moves</h2>
+        <div class="moves mono" id="moves">—</div>
+      </div>
+    </div>
+  </div>
+</main>
+<div class="promo" id="promo" hidden><div id="promoChoices"></div></div>
+<script>
+const $ = id => document.getElementById(id);
+const GLYPH = {k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟'};
+const NAME = {k:'king', q:'queen', r:'rook', b:'bishop', n:'knight', p:'pawn'};
+const files = 'abcdefgh';
+let setup = null, game = null, human = 'white', choice = null, net = 'rated', selected = null, busy = false, error = '';
+
+function pieces(fen) {
+  const out = {};
+  fen.split(' ')[0].split('/').forEach((row, r) => {
+    let f = 0;
+    for (const c of row) { if (/\d/.test(c)) f += +c; else { out[files[f] + (8 - r)] = c; f++; } }
+  });
+  return out;
+}
+
+function describe(x) {
+  return x.depth === 1 ? 'No search: the model\u2019s single best move'
+       : x.depth == null ? `Beam of ${x.beam} positions, no ply cap (up to ${setup.iterations} iterations)`
+       : `Beam of ${x.beam} positions, ${x.depth} plies deep`;
+}
+const short = x => x.depth === 1 ? '1 ply (no search)' : x.depth == null ? `Beam ${x.beam}, no cap` : `Beam ${x.beam} · ${x.depth} plies`;
+function renderSetup() {
+  if (!setup) return;
+  const x = setup.setups.find(item => item.key === choice) || setup.setups[0];
+  $('lvl').textContent = `${x.elo} ± ${x.margin}`;
+  $('lvlSearch').textContent = describe(x);
+  $('lvlGames').textContent = `${x.games} games`;
+  $('setupRows').replaceChildren(...setup.setups.map(item => {
+    const tr = document.createElement('tr'); if (item.key === x.key) tr.className = 'chosen';
+    tr.style.cursor = 'pointer';
+    tr.onclick = () => { if (!busy) { choose(item.key); } };
+    for (const text of [short(item), `${item.elo} ± ${item.margin}`, item.games]) {
+      const td = document.createElement('td'); td.textContent = text; tr.append(td);
+    }
+    return tr;
+  }));
+  const n = (setup.networks || []).find(item => item.key === net);
+  const plays = !n || n.key === 'rated' ? `The engine plays ${setup.checkpoint}, the model these were rated with.`
+    : `The engine plays ${n.label} (${n.file}); the ratings were measured with ${setup.checkpoint}, so they are approximate for this network.`;
+  $('lvlNote').textContent = `Measured: ${x.source}. Elo on the Stockfish 14.1 scale (depth 2 = 1725; depths 1\u20134 = 1676, 1725, 1707, 1828). ${plays}`;
+}
+
+function render() {
+  const pos = game ? pieces(game.fen) : {};
+  const mine = game && !game.outcome && !busy && game.turn === human;
+  const targets = selected && game ? (game.legal[selected] || []) : [];
+  const kingSq = game?.check ? Object.keys(pos).find(s => pos[s] === (game.turn === 'white' ? 'K' : 'k')) : null;
+  const cells = [];
+  for (let row = 0; row < 8; row++) for (let col = 0; col < 8; col++) {
+    const sq = human === 'white' ? files[col] + (8 - row) : files[7 - col] + (row + 1);
+    const p = pos[sq];
+    const b = document.createElement('button');
+    b.className = 'sq ' + ((row + col) % 2 ? 'd' : 'l');
+    b.dataset.sq = sq;
+    const movable = mine && game.legal[sq];
+    const isTarget = mine && targets.includes(sq);
+    if (game?.last?.includes(sq)) b.classList.add('last');
+    if (selected === sq) b.classList.add('sel');
+    if (sq === kingSq) b.classList.add('check');
+    if (movable || isTarget) b.classList.add('can');
+    if (isTarget) b.classList.add('target');
+    if (p) {
+      b.classList.add('occ');
+      const s = document.createElement('span');
+      s.className = p === p.toUpperCase() ? 'pw' : 'pb';
+      s.textContent = GLYPH[p.toLowerCase()];
+      s.setAttribute('aria-hidden', 'true');
+      b.append(s);
+    }
+    b.setAttribute('aria-label', sq + (p ? `, ${p === p.toUpperCase() ? 'white' : 'black'} ${NAME[p.toLowerCase()]}` : '') + (isTarget ? ', legal move' : ''));
+    if (col === 0) { const c = document.createElement('span'); c.className = 'coord r'; c.textContent = sq[1]; b.append(c); }
+    if (row === 7) { const c = document.createElement('span'); c.className = 'coord f'; c.textContent = sq[0]; b.append(c); }
+    cells.push(b);
+  }
+  $('board').replaceChildren(...cells);
+
+  for (const b of document.querySelectorAll('[data-side]')) { b.setAttribute('aria-pressed', String(b.dataset.side === human)); b.disabled = busy; }
+  $('restart').disabled = busy;
+  $('resign').disabled = busy || !game || Boolean(game.outcome) || !game.moves.length;
+  $('undo').disabled = busy || !game || !game.moves.length || (human === 'black' && game.moves.length <= 1);
+
+  let status = '', detail = '';
+  if (error) { status = 'Request failed'; detail = error; }
+  else if (!game) status = 'Loading…';
+  else if (game.outcome) {
+    const o = game.outcome;
+    status = o.winner === null ? 'Draw' : o.winner === human ? 'You win' : 'Engine wins';
+    detail = o.reason[0].toUpperCase() + o.reason.slice(1) + '.';
+  } else if (busy) { status = 'Engine is thinking…'; const x = setup?.setups.find(item => item.key === choice); detail = x ? describe(x) + '.' : ''; }
+  else if (game.turn === human) {
+    status = game.check ? 'Your move — you are in check' : 'Your move';
+    detail = game.engine ? `Engine played ${game.engine.san}.` : 'Select a piece to move.';
+  }
+  $('status').textContent = status; $('detail').textContent = detail;
+  $('status').className = 'status' + (game?.outcome ? (game.outcome.winner === null ? ' draw' : game.outcome.winner === human ? ' win' : ' loss') : '');
+
+  renderSetup();
+  const e = game?.engine;
+  if (e) {
+    $('enginePanel').hidden = false;
+    $('engMove').textContent = e.san;
+    $('engChance').textContent = e.mate_in ? (e.mate_in > 0 ? `Mate in ${e.mate_in}` : `Mated in ${-e.mate_in}`) : (100 * e.win_probability).toFixed(1) + '%';
+    $('engBar').style.width = (100 * e.win_probability) + '%';
+    $('engLine').textContent = e.line.join(' ');
+    $('engNet').textContent = e.network_label || '';
+    $('engDepth').textContent = e.depth + ' plies';
+    $('engIter').textContent = e.iterations + ' · ' + e.reason;
+    $('engNodes').textContent = e.nodes.toLocaleString();
+    $('engTime').textContent = e.seconds.toFixed(1) + ' s';
+    $('engTop').replaceChildren(...e.top.map((m, i) => {
+      const tr = document.createElement('tr'); if (i === 0) tr.className = 'chosen';
+      const a = document.createElement('td'); a.textContent = m.san;
+      const b = document.createElement('td'); b.textContent = m.mate_in ? (m.mate_in > 0 ? `mate in ${m.mate_in}` : `mated in ${-m.mate_in}`) : (100 * m.win_probability).toFixed(1) + '%';
+      tr.append(a, b); return tr;
+    }));
+  }
+  if (game) {
+    const parts = [];
+    game.san.forEach((s, i) => parts.push((i % 2 ? '' : (i / 2 + 1) + '. ') + s));
+    $('moves').textContent = parts.join(' ') || '—';
+    $('moves').scrollTop = $('moves').scrollHeight;
+  }
+}
+
+async function post(moves, think, resign = false) {
+  const response = await fetch('/api/play', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({moves, human, setup: choice, network: net, think, resign})});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Server error');
+  return result;
+}
+
+async function play(moves) {
+  // Show the position (with the human's move) at once, then ask the engine for its reply.
+  error = ''; selected = null;
+  try {
+    const keep = game?.engine;
+    game = await post(moves, false);
+    game.engine = keep;
+    if (!game.outcome && game.turn !== human) {
+      busy = true; render();
+      game = await post(game.moves, true);
+    }
+  } catch (failure) { error = failure.message; }
+  busy = false; render();
+}
+
+function promotion(color) {
+  return new Promise(resolve => {
+    const box = $('promoChoices');
+    box.replaceChildren(...['q', 'r', 'b', 'n'].map(k => {
+      const b = document.createElement('button');
+      b.textContent = GLYPH[k]; b.className = color === 'white' ? 'pw' : 'pb';
+      b.setAttribute('aria-label', NAME[k]);
+      b.onclick = () => { $('promo').hidden = true; resolve(k); };
+      return b;
+    }));
+    $('promo').hidden = false;
+    box.firstChild.focus();
+  });
+}
+
+$('board').addEventListener('click', async event => {
+  const cell = event.target.closest('[data-sq]');
+  if (!cell || busy || !game || game.outcome || game.turn !== human) return;
+  const sq = cell.dataset.sq;
+  if (selected && (game.legal[selected] || []).includes(sq)) {
+    const piece = pieces(game.fen)[selected];
+    let uci = selected + sq;
+    if (piece.toLowerCase() === 'p' && (sq[1] === '8' || sq[1] === '1')) uci += await promotion(human);
+    play([...game.moves, uci]);
+  } else {
+    selected = selected === sq || !game.legal[sq] ? null : sq;
+    render();
+  }
+});
+
+function newGame() { game = null; play([]); }
+for (const b of document.querySelectorAll('[data-side]')) b.addEventListener('click', () => { human = b.dataset.side; newGame(); });
+$('restart').addEventListener('click', newGame);
+$('undo').addEventListener('click', () => {
+  // Back to the human's previous turn.
+  let moves = game.moves.slice(0, -1);
+  if (moves.length % 2 !== (human === 'white' ? 0 : 1)) moves = moves.slice(0, -1);
+  game.engine = null; $('enginePanel').hidden = true;
+  play(moves);
+});
+// Two clicks to resign (no browser dialog: embedded browsers may block confirm()).
+let resignArmed = null;
+function disarm() { clearTimeout(resignArmed); resignArmed = null; $('resign').textContent = 'Resign'; $('resign').classList.remove('armed'); }
+$('resign').addEventListener('click', async () => {
+  if (!resignArmed) {
+    $('resign').textContent = 'Click again to resign';
+    $('resign').classList.add('armed');
+    resignArmed = setTimeout(disarm, 4000);
+    return;
+  }
+  disarm();
+  busy = true; render();
+  try { const keep = game.engine; game = await post(game.moves, false, true); game.engine = keep; }
+  catch (failure) { error = failure.message; }
+  busy = false; render();
+});
+function choose(key) {
+  choice = key; $('choice').value = key;
+  try { localStorage.setItem('beamSetup', key); } catch (failure) {}
+  render();
+}
+$('choice').addEventListener('change', () => choose($('choice').value));
+$('net').addEventListener('change', () => {
+  net = $('net').value;
+  try { localStorage.setItem('beamNetwork', net); } catch (failure) {}
+  render();
+});
+
+(async () => {
+  try {
+    setup = await (await fetch('/api/setup')).json();
+    $('choice').replaceChildren(...setup.setups.map(item => {
+      const o = document.createElement('option'); o.value = item.key;
+      o.textContent = `${short(item)} \u2014 Elo ${item.elo} \u00b1 ${item.margin}`;
+      return o;
+    }));
+    let saved = null;
+    const asked = new URLSearchParams(location.search);  // ?setup=4x4&network=best overrides the saved choice.
+    try { saved = localStorage.getItem('beamSetup'); } catch (failure) {}
+    if (asked.get('setup')) saved = asked.get('setup');
+    choice = setup.setups.some(item => item.key === saved) ? saved : setup.default;
+    $('choice').value = choice;
+    $('net').replaceChildren(...setup.networks.map(item => {
+      const o = document.createElement('option'); o.value = item.key; o.textContent = item.label; return o;
+    }));
+    try { saved = localStorage.getItem('beamNetwork'); } catch (failure) { saved = null; }
+    if (asked.get('network')) saved = asked.get('network');
+    net = setup.networks.some(item => item.key === saved) ? saved : setup.network;
+    $('net').value = net;
+    $('rules').textContent = 'Standard chess. Click a piece, then a highlighted square. Choose the engine\u2019s setup and rating on the right.';
+  } catch (failure) { error = failure.message; }
+  newGame();
+})();
+</script>
+</body>
+</html>

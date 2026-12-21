@@ -1,0 +1,10 @@
+# builds and downloaded build dependencies
+engine/build/
+engine/subprojects/packagecache/
+engine/subprojects/abseil-cpp-*/
+engine/subprojects/eigen-*/
+# Python
+__pycache__/
+*.egg-info/
+*.so
+.pytest_cache/

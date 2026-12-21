@@ -1,0 +1,84 @@
+{
+ "architecture": "move-value-residual-experts80x10-top3-bins32-moves",
+ "dataset": "datasets/chess-av-mates",
+ "seed": 2718,
+ "init": "runs/move-side-net-2026-11-29/last.pt",
+ "init_positions": 610666438,
+ "frozen_positions": 0,
+ "joint_positions": 10000000000,
+ "position_budget": 10000000000,
+ "side_batch": 1024,
+ "side_lr": 0.001,
+ "joint_lr": 1e-05,
+ "terminal_lr": 1e-05,
+ "pair_weight": 1000.0,
+ "parameters": 1627073,
+ "side_parameters": 307281,
+ "experts": 80,
+ "active": 3,
+ "layers": 10,
+ "width": 32,
+ "embedding": 128,
+ "bins": 32,
+ "move_width": 32,
+ "taps": 4,
+ "pretrain": {
+  "wake_rate": 0.004,
+  "wake_share": 0.25,
+  "bias_rate": 0.005,
+  "weak_ratio": 0.005,
+  "bias_until": 100000000,
+  "bias_fade": 50000000,
+  "balance_weight": 0.01,
+  "pair_weight": 1000.0
+ },
+ "holdout_shards": [
+  "0804.parquet",
+  "0805.parquet",
+  "0806.parquet",
+  "0807.parquet",
+  "0808.parquet",
+  "0809.parquet",
+  "0810.parquet",
+  "0811.parquet"
+ ],
+ "free_balance": 5e-07,
+ "init_architecture": "move-value-residual-experts80x10-top3-bins32-moves",
+ "play": {
+  "from": 0,
+  "games": 8,
+  "label_workers": 2,
+  "opponent_workers": 1,
+  "movetime": 10,
+  "side_top": [
+   1,
+   16
+  ],
+  "value_top": [
+   1,
+   16
+  ],
+  "folder": "play-random-tops",
+  "opponents": [
+   "1:0.3:1675",
+   "2:0.6:1725",
+   "3:0.1:1708"
+  ],
+  "elo_k": 16,
+  "replay": 8,
+  "share": 0.25,
+  "capacity": 10000
+ },
+ "device": "cuda",
+ "rank_share": 0.05,
+ "pick_share": 0.05,
+ "phase_history": [
+  {
+   "from_positions": 762085216,
+   "joint_lr": 0.0001,
+   "terminal_lr": 0.0001,
+   "joint_positions": 1000000000
+  }
+ ],
+ "records_folder": "best-elo-2026-12-01"
+}

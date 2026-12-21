@@ -1,0 +1,8 @@
+#!/bin/sh
+# tiny-chess, latest (faster) variant: 5 traversal threads with virtual links, batch descent, moves decoded on the GPU,
+# boards stored in nodes, game-over checks while the GPU computes, and self-apply (each thread applies its previous
+# batch while the GPU computes the next). Batch 32. FP32 weights. Not yet confirmed stronger than tiny-chess.
+D=$(cd "$(dirname "$0")/.." && pwd)
+TINY_STREAMS=16 TINY_WEIGHTS=fp32 exec "$D/engine/build/tiny/lc0" lazy --backend=tiny --backend-opts=policy_temp=0.84 \
+  --lazy-owner=true --lazy-traversers=5 --lazy-links=true --lazy-batch-descent=true --lazy-stored-boards=true \
+  --lazy-overlap=true --lazy-self-apply=true --lazy-batch=32 --weights="$D/weights/elo-1305-games-255456.pt" "$@"

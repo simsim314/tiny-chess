@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Match</title>
+<style>
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6a65; --line: #e2e0d8;
+  --light: #ecdfc6; --dark: #b48a63; --hl: rgba(240, 200, 60, .55);
+  --win: #2f8f5b; --loss: #c2453a; --draw: #8a8a84; --engine: #3a6fd8; --sf: #c47a1d;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151614; --panel: #1f201d; --text: #eceae4; --muted: #9b9a93; --line: #34352f;
+          --light: #c9b892; --dark: #8a6646; --hl: rgba(240, 200, 60, .5); }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+       font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
+       grid-template-columns: minmax(0, 440px) minmax(0, 1fr); }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+h1 { font-size: 17px; margin: 0 0 2px; } h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+     color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+.sub { color: var(--muted); font-size: 13px; }
+.player { display: flex; justify-content: space-between; align-items: center; font-weight: 600; padding: 6px 2px; }
+.player .tag { font-weight: 500; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.boardwrap { display: flex; gap: 8px; align-items: stretch; }
+.evalbar { width: 18px; border-radius: 4px; overflow: hidden; background: #2b2b29; position: relative; flex: none; }
+.evalbar .w { position: absolute; left: 0; right: 0; bottom: 0; background: #f2f0ea; transition: height .3s; }
+.board { width: min(100%, 400px); aspect-ratio: 1; flex: none; display: grid; container-type: inline-size;
+         grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); border-radius: 4px;
+         overflow: hidden; user-select: none; }
+.sq { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0;
+      overflow: hidden; font-size: 9.5cqw; line-height: 1; }  /* piece = 76% of a square, always square */
+.sq.l { background: var(--light); } .sq.d { background: var(--dark); }
+.sq.hl::after { content: ""; position: absolute; inset: 0; background: var(--hl); }
+.pc { position: relative; z-index: 1; }
+.pc.W { color: #fff; text-shadow: 0 0 2px #000, 0 0 1px #000, 0 1px 2px rgba(0,0,0,.6); }
+.pc.B { color: #111; text-shadow: 0 0 1px rgba(255,255,255,.5); }
+.coord { position: absolute; font-size: 10px; font-weight: 600; opacity: .7; z-index: 1; }
+.coord.f { right: 3px; bottom: 1px; } .coord.r { left: 3px; top: 1px; }
+.sq.l .coord { color: var(--dark); } .sq.d .coord { color: var(--light); }
+.status { margin-top: 8px; font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; }
+.moves { max-height: 210px; overflow-y: auto; font-variant-numeric: tabular-nums; font-size: 13px;
+         display: grid; grid-template-columns: 34px 1fr 1fr; row-gap: 1px; }
+.moves .n { color: var(--muted); } .moves .m { padding: 0 4px; border-radius: 3px; }
+.moves .book { color: var(--muted); font-style: italic; }
+.moves .last { background: var(--hl); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.stat .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.stat .k { font-size: 12px; color: var(--muted); }
+.wdl { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 12px 0 4px; background: var(--line); }
+.wdl div { height: 100%; } .wdl .w { background: var(--win); } .wdl .d { background: var(--draw); } .wdl .l { background: var(--loss); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+td.r { text-align: right; } th.r { text-align: right; }
+.res { font-weight: 650; } .res.W { color: var(--win); } .res.L { color: var(--loss); } .res.D { color: var(--draw); }
+svg text { fill: var(--muted); font-size: 10px; }
+.right { display: grid; gap: 16px; align-content: start; }
+.stale { color: var(--loss); }
+</style>
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1 id="title">Waiting for the match…</h1>
+    <div class="sub" id="opening"></div>
+    <div class="player" id="top"></div>
+    <div class="boardwrap"><div class="evalbar"><div class="w" id="evalw"></div></div><div class="board" id="board"></div></div>
+    <div class="player" id="bottom"></div>
+    <div class="status"><span id="evaltext"></span><span id="updated"></span></div>
+    <h2 style="margin-top:14px">Evaluation (Stockfish, White's win chance)</h2>
+    <svg id="graph" viewBox="0 0 520 90" width="100%" height="90" preserveAspectRatio="none"></svg>
+  </section>
+  <div class="right">
+    <section class="card">
+      <h2>Match</h2>
+      <div class="stats" id="stats"></div>
+      <div class="wdl" id="wdlbar"></div>
+      <div class="sub" id="statnote"></div>
+    </section>
+    <section class="card">
+      <h2>Moves</h2>
+      <div class="moves" id="moves"></div>
+    </section>
+    <section class="card">
+      <h2>Finished games</h2>
+      <table><thead><tr><th>#</th><th>Colour</th><th>Opening</th><th>Result</th><th>How</th>
+        <th class="r">Plies</th><th class="r">Nodes</th><th class="r">s/move</th></tr></thead>
+        <tbody id="games"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const OPEN_NAMES = ["Ruy Lopez","Italian","Sicilian, open","Sicilian, closed","French","Caro-Kann","Pirc","Scandinavian",
+  "QGD","Slav","QGA","King's Indian","Nimzo-Indian","Queen's Indian","Grünfeld","Dutch","English 4N","English sym.","Réti","London"];
+let openings = null;
+const winp = cp => 1 / (1 + Math.exp(-0.0024 * cp));
+const fmt = (x, d = 1) => (x == null || !isFinite(x)) ? "–" : x.toFixed(d);
+
+function parseFen(fen) {
+  const rows = fen.split(" ")[0].split("/"), sq = [];
+  for (const row of rows) { const r = []; for (const c of row) { if (/\d/.test(c)) for (let i = 0; i < +c; i++) r.push(null); else r.push(c); } sq.push(r); }
+  return sq; // sq[0] = rank 8
+}
+function drawBoard(fen, last, flip) {
+  const sq = parseFen(fen), el = document.getElementById("board");
+  const hl = new Set(last ? [last.slice(0, 2), last.slice(2, 4)] : []);
+  let html = "";
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+    const r = flip ? 7 - i : i, f = flip ? 7 - j : j, name = "abcdefgh"[f] + (8 - r);
+    const p = sq[r][f], light = (r + f) % 2 === 0;
+    let inner = p ? `<span class="pc ${p === p.toUpperCase() ? "W" : "B"}">${GLYPH[p.toLowerCase()]}</span>` : "";
+    if (i === 7) inner += `<span class="coord f">${"abcdefgh"[f]}</span>`;
+    if (j === 0) inner += `<span class="coord r">${8 - r}</span>`;
+    html += `<div class="sq ${light ? "l" : "d"} ${hl.has(name) ? "hl" : ""}">${inner}</div>`;
+  }
+  el.innerHTML = html;
+}
+function eloDiff(s) { s = Math.min(Math.max(s, 1e-3), 1 - 1e-3); return -400 * Math.log10(1 / s - 1); }
+function erf(x) { const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; }
+
+function render(state) {
+  const setup = state.setup || {}, cur = state.current, recs = state.records || [];
+  const engine = setup.name || "engine";
+  const sfLabel = setup.sf_movetime ? `${setup.sf_movetime} s/move` : setup.tc;
+  if (cur) {
+    const flip = !cur.hybrid_white;
+    const moves = cur.moves, last = moves[moves.length - 1];
+    drawBoard(cur.fen, last && last.uci, flip);
+    const engineMoves = moves.filter(m => m.by === "engine"), sfMoves = moves.filter(m => m.by === "stockfish");
+    const eLast = engineMoves[engineMoves.length - 1], sLast = sfMoves[sfMoves.length - 1];
+    const eTag = eLast ? `${eLast.nodes ?? "?"} nodes · ${fmt(eLast.time, 2)} s · ${eLast.cp != null ? (eLast.cp / 100 * (cur.hybrid_white ? 1 : 1)).toFixed(2) : ""}` : "";
+    const sTag = sLast ? `${fmt(sLast.time, 2)} s · ${sLast.cp != null ? (sLast.cp / 100).toFixed(2) : ""}` : "";
+    const eLine = `<span><span class="dot" style="background:var(--engine)"></span>${engine} <span class="tag">(${setup.nodes ? setup.nodes + " nodes" : setup.movetime ? setup.movetime + " s/move" : setup.tc})</span></span><span class="tag">${eTag}</span>`;
+    const sLine = `<span><span class="dot" style="background:var(--sf)"></span>${setup.sf_name || "Stockfish"} ${cur.elo === "full" ? "full strength" : cur.elo} <span class="tag">(${sfLabel})</span></span><span class="tag">${sTag}</span>`;
+    document.getElementById("bottom").innerHTML = eLine;
+    document.getElementById("top").innerHTML = sLine;
+    const oi = openings ? openings.indexOf(cur.opening) : -1;
+    document.getElementById("title").textContent = `Game ${cur.index} of ${setup.total} · ${engine} ${cur.hybrid_white ? "White" : "Black"}` + (cur.result ? ` · ${cur.result}` : " · in progress");
+    document.getElementById("opening").textContent = `${oi >= 0 ? OPEN_NAMES[oi] + ": " : ""}${cur.opening}` + (cur.termination ? ` · ${cur.termination}` : "");
+    // eval: Stockfish's last score (White's point of view)
+    const sfcp = sLast && sLast.cp != null ? sLast.cp : 0;
+    const wp = winp(sfcp);
+    document.getElementById("evalw").style.height = `${(flip ? 1 - wp : wp) * 100}%`;
+    document.getElementById("evalw").parentElement.style.transform = flip ? "rotate(180deg)" : "";
+    document.getElementById("evaltext").textContent = sLast && sLast.cp != null ? `Stockfish: ${(sfcp / 100).toFixed(2)} (White ${(wp * 100).toFixed(0)}%)` : "";
+    // moves
+    let mh = "", ply = 0;
+    for (let i = 0; i < moves.length; i++) {
+      if (ply % 2 === 0) mh += `<span class="n">${ply / 2 + 1}.</span>`;
+      const m = moves[i], cls = m.by === "book" ? "book" : "";
+      mh += `<span class="m ${cls} ${i === moves.length - 1 ? "last" : ""}" style="${m.by === "engine" ? "color:var(--engine)" : m.by === "stockfish" ? "color:var(--sf)" : ""}">${m.san}</span>`;
+      ply++;
+    }
+    const mv = document.getElementById("moves"), atBottom = mv.scrollTop + mv.clientHeight >= mv.scrollHeight - 30;
+    mv.innerHTML = mh; if (atBottom) mv.scrollTop = mv.scrollHeight;
+    // eval graph
+    const pts = []; let x = 0;
+    moves.forEach((m, i) => { if (m.by === "stockfish" && m.cp != null) pts.push([i, winp(m.cp)]); });
+    const n = Math.max(moves.length, 40), W = 520, H = 90;
+    let g = `<line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="var(--line)"/>`;
+    if (pts.length) {
+      const path = pts.map(([i, p], k) => `${k ? "L" : "M"}${(i / (n - 1) * W).toFixed(1)},${((1 - p) * H).toFixed(1)}`).join("");
+      const area = path + `L${(pts[pts.length - 1][0] / (n - 1) * W).toFixed(1)},${H}L${(pts[0][0] / (n - 1) * W).toFixed(1)},${H}Z`;
+      g += `<path d="${area}" fill="var(--engine)" opacity=".12"/><path d="${path}" fill="none" stroke="var(--engine)" stroke-width="1.6"/>`;
+    }
+    g += `<text x="3" y="11">White</text><text x="3" y="${H - 3}">Black</text>`;
+    document.getElementById("graph").innerHTML = g;
+  }
+  // stats
+  const W_ = recs.filter(r => r.score === 1).length, D_ = recs.filter(r => r.score === 0.5).length, L_ = recs.filter(r => r.score === 0).length;
+  const n = recs.length, s = n ? (W_ + D_ / 2) / n : null;
+  let elo = null, lo = null, hi = null, los = null;
+  if (n) {
+    const sd = Math.sqrt(recs.reduce((a, r) => a + (r.score - s) ** 2, 0) / Math.max(n - 1, 1));
+    const se = sd / Math.sqrt(n);
+    elo = eloDiff(s); lo = eloDiff(s - 1.96 * se); hi = eloDiff(s + 1.96 * se);
+    los = W_ + L_ ? 0.5 * (1 + erf((W_ - L_) / Math.sqrt(2 * (W_ + L_)))) : 0.5;
+  }
+  const avg = k => n ? recs.reduce((a, r) => a + (r[k] || 0), 0) / n : null;
+  const eloTxt = elo == null ? "–" : (s >= 0.999 || s <= 0.001 ? (s > .5 ? "> +800" : "< −800") : `${elo >= 0 ? "+" : ""}${elo.toFixed(0)}`);
+  const stat = (v, k) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  document.getElementById("stats").innerHTML =
+    stat(`${W_}–${D_}–${L_}`, `${engine} W–D–L`) +
+    stat(n ? `${(W_ + D_ / 2).toFixed(1)}/${n}` : "–", `score (${n ? (s * 100).toFixed(0) : "–"}%)`) +
+    stat(eloTxt, "Elo vs Stockfish") +
+    stat(los == null ? "–" : `${(los * 100).toFixed(0)}%`, "LOS (likelihood of superiority)") +
+    stat(fmt(avg("hybrid_nodes_per_move"), 0), `${engine} nodes/move`) +
+    stat(fmt(avg("hybrid_time_per_move"), 2) + " s", `${engine} time/move`) +
+    stat(fmt(avg("sf_time_per_move"), 2) + " s", "Stockfish time/move") +
+    stat(fmt(avg("plies"), 0), "plies/game");
+  document.getElementById("wdlbar").innerHTML = n ? `<div class="w" style="width:${W_ / n * 100}%"></div><div class="d" style="width:${D_ / n * 100}%"></div><div class="l" style="width:${L_ / n * 100}%"></div>` : "";
+  const terms = {}; recs.forEach(r => terms[r.termination] = (terms[r.termination] || 0) + 1);
+  document.getElementById("statnote").textContent = n ?
+    `${n} of ${setup.total} games done. 95% Elo range ${lo != null && s > .001 && s < .999 ? `${lo.toFixed(0)} to ${hi.toFixed(0)}` : "not defined yet (no losses or no wins)"}. Endings: ${Object.entries(terms).map(([k, v]) => `${k} ${v}`).join(", ")}.` :
+    `0 of ${setup.total || "?"} games done.`;
+  document.getElementById("games").innerHTML = recs.slice().sort((a, b) => (b.index || 0) - (a.index || 0)).map(r => {
+    const c = r.score === 1 ? "W" : r.score === 0 ? "L" : "D";
+    const oi = openings ? openings.indexOf(r.opening) : -1;
+    return `<tr><td>${r.index ?? ""}</td><td>${r.hybrid_white ? "White" : "Black"}</td><td>${oi >= 0 ? OPEN_NAMES[oi] : ""}</td>
+      <td class="res ${c}">${c === "W" ? "Win" : c === "L" ? "Loss" : "Draw"}</td><td>${r.termination}</td>
+      <td class="r">${r.plies}</td><td class="r">${fmt(r.hybrid_nodes_per_move, 0)}</td><td class="r">${fmt(r.hybrid_time_per_move, 2)}</td></tr>`;
+  }).join("");
+  const age = (Date.now() / 1000 - state.updated);
+  const up = document.getElementById("updated");
+  up.textContent = age < 60 ? `updated ${age.toFixed(0)} s ago` : `no update for ${(age / 60).toFixed(0)} min`;
+  up.className = age < 60 ? "" : "stale";
+}
+async function tick() {
+  try {
+    if (!openings) { const s = await fetch("setup.json", { cache: "no-store" }); if (s.ok) openings = (await s.json()).openings; }
+    const r = await fetch("live.json", { cache: "no-store" });
+    if (r.ok) render(await r.json());
+  } catch (e) { /* the runner may be between writes */ }
+}
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>
